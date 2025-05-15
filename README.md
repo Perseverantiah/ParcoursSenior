@@ -1,5 +1,7 @@
 # Digital Twins WP3
 
+# Digital-Twin-WP3
+Develop mathematical models and decision aid tools for the multi‐criteria selection of outdoor walking  trails that are safe, diversified and adapted to the physical conditions of the elderly.
 
 
 ## Getting started
