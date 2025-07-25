@@ -634,7 +634,7 @@ def run_simulation_once():
     repos_mask = []
  
     # Calculer pas du senior par le parcours sélectionner
-    iteration_totale=0
+    
     try:
         #print(len(senior1.longueur_des_pas))
         while etat1.index_pas < len(senior1.longueur_des_pas): # nbTotPas
@@ -645,7 +645,7 @@ def run_simulation_once():
             # Ainsi, index_pas n'est pas incrémenté pendant la pause, sa valeur reste la même jusqu'à la fin de la pause.
             # En conséquence, si la personne doit faire 2621 pas mais qu'elle se repose pendant 100 itérations,
             # la boucle s'exécutera en tout 2721 fois (2621 pas + 100 itérations de pause).
-            print(iteration_totale)
+            
         #for i, longueur_pas in enumerate(senior1.longueur_des_pas):
             vitesse,vitesse_non_corrigee, etat, energie_depensee,energie_depensee_non_corrigee,p_transition,energie_cinetique,energie_gravitationnelle = simulation1.step(etat1,senior1.longueur_des_pas[etat1.index_pas], etat1.index_pas , coeff_fatigue)
             #print(f'energie dépensée is : {energie_depense}')
