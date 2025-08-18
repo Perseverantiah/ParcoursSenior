@@ -1,4 +1,3 @@
-
 import math
 import matplotlib.pyplot as plt
 import numpy as np
@@ -6,7 +5,7 @@ from abc import ABC, abstractmethod
 import matplotlib.animation as animation
 import pandas as pd
 
-np.random.seed(50)
+np.random.seed(150)
 #print(random.random())
 # Exception pour indiquer que le senior ne peut plus continuer la marche
 class StopMarche(Exception):
@@ -968,20 +967,20 @@ if __name__ == "__main__":
             #fatigue_model=fatigue
         #)
 
-        strategie_de_marche=StrategieDeMarcheEnergieDepenseeConstante(
-            strategie_duree=strategie_duree,
-            senior=senior,
-            fatigue_model=fatigue
-        )
-
-        #strategie_de_marche=StrategieVitesseDeMarcheConstante(
+        #strategie_de_marche=StrategieDeMarcheEnergieDepenseeConstante(
             #strategie_duree=strategie_duree,
             #senior=senior,
-            #fatigue_model=fatigue)
+            #fatigue_model=fatigue
+        #)
+
+        strategie_de_marche=StrategieVitesseDeMarcheConstante(
+            strategie_duree=strategie_duree,
+            senior=senior,
+            fatigue_model=fatigue)
 
         print(f"--- Réplication {rep+1} ---")
         transitions = run_simulation_once(
             parcours, senior, etat, pentes_en_pourcentages,
             coeff_fatigue, fatigue, strategie_de_recup,
-            strategie_de_marche, strategie_duree,energie_depensee_cible=26,vitesse=0.6
+            strategie_de_marche, strategie_duree,energie_depensee_cible=26,vitesse=1
         )
