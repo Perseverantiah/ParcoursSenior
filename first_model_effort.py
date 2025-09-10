@@ -184,24 +184,6 @@ class Seniors:
         self.maximal_power = maximal_power
 
 
-class StrategyDureeDesPas(ABC):
-    @abstractmethod
-    def calcul_duree(self, etat,senior):
-        pass
-class StrategieConstante(StrategyDureeDesPas):
-    def __init__(self,durees_par_morceau=None,nombre_pas_par_morceau=None):
-        #self.senior=senior
-        
-        self.durees_par_morceau=durees_par_morceau
-        self.nombre_pas_par_morceau=nombre_pas_par_morceau
-        self.durees = []
-        for seg_id in self.durees_par_morceau:
-            self.durees += [self.durees_par_morceau[seg_id]] * self.nombre_pas_par_morceau[seg_id]
-    
-    def calcul_duree(self,etat,senior):
-        duree_du_pas=self.durees[etat.index_pas]  
-        return duree_du_pas
-
 
 # État courant du senior
 class Etat:
@@ -227,14 +209,16 @@ class StrategieDeMarche(ABC):
     def faire_un_pas(self,etat,longueur_pas=None):
         pass
     
+class StrategieDeMarcheEnergieDepenseeConstante:
+    def __init__(self, senior,energie_depensee_par_pas,vitesse_fixe=None):
+        self.senior = senior
+        self.energie_depensee_par_pas=energie_depensee_par_pas
+        self.vitesse_fixe=vitesse_fixe
+    
+    def calculer_energie_gravitationnelle_du_pas(self, pente, longueur_pas):
+        return self.senior.mass * longueur_pas * 9.81 * np.sin(pente)
 
-class StrategieDeMarcheEnergieDepenseeConstante():
-    def __init__(self,strategie_duree,senior):
-        self.senior=senior
-        self.strategie_duree=strategie_duree
-        
-
-    def calculer_energie_cinetique_du_pas(self,energie_gravitationnelle_du_pas, energie_depensee_du_pas):
+    def calculer_energie_cinetique_du_pas(self,energie_gravitationnelle_du_pas):
         """
         Calcule l'énergie cinétique d'un pas en fonction de l'énergie gravitationnelle et de l'énergie dépensée.
         
@@ -252,12 +236,12 @@ class StrategieDeMarcheEnergieDepenseeConstante():
         """
         if energie_gravitationnelle_du_pas == 0:
             # Cas plat
-            return 0.5 * energie_depensee_du_pas
+            return 0.5 * self.energie_depensee_par_pas
 
         elif energie_gravitationnelle_du_pas > 0:
             # Montée
-            if energie_depensee_du_pas > energie_gravitationnelle_du_pas:
-                return 0.5 * (energie_depensee_du_pas - energie_gravitationnelle_du_pas)
+            if self.energie_depensee_par_pas > energie_gravitationnelle_du_pas:
+                return 0.5 * (self.energie_depensee_par_pas - energie_gravitationnelle_du_pas)
             else:
                 raise StopMarche("Énergie dépensée inférieure à énergie gravitationnelle, pas impossible")
 
@@ -266,12 +250,12 @@ class StrategieDeMarcheEnergieDepenseeConstante():
             Ec_star = abs(energie_gravitationnelle_du_pas) # Point où l'énergie gravitationnelle et cinétique s'égalent
 
             # Candidat accélération
-            Ec_acc = 0.5 * (energie_depensee_du_pas + abs(energie_gravitationnelle_du_pas))
+            Ec_acc = 0.5 * (self.energie_depensee_par_pas + abs(energie_gravitationnelle_du_pas))
             ok_acc = (Ec_acc >= 0) and (Ec_acc > Ec_star)
 
             # Candidat freinage
-            Ec_frein = 0.5 * (abs(energie_gravitationnelle_du_pas) - energie_depensee_du_pas)
-            ok_frein = (Ec_frein >= 0) and (Ec_frein < Ec_star)
+            Ec_frein = Ec_star
+            ok_frein = (Ec_frein >= 0) and (Ec_frein == Ec_star)
 
             if ok_acc and not ok_frein:
                 return Ec_acc
@@ -284,43 +268,43 @@ class StrategieDeMarcheEnergieDepenseeConstante():
                 # Aucun scénario valide : situation impossible physiquement
                 raise StopMarche("Impossible de calculer l'énergie cinétique avec ces valeurs")
 
-
-    def calculer_energie_gravitationnelle_du_pas(self, pente, longueur_pas):
-        return self.senior.mass * longueur_pas * 9.81 * np.sin(pente)
-
-    def calculer_energie_depensee_du_pas(self, energie_depensee_du_pas, energie_cinetique_du_pas=None, energie_gravitationelle_du_pas=None):
-        return energie_depensee_du_pas
-        
-    def faire_un_pas(self,etat,longueur_pas=None,pente=None,energie_depensee_du_pas=None,vitesse=None, duree=None):
-
-        energie_depensee = self.calculer_energie_depensee_du_pas(energie_depensee_du_pas)
+    def calcul_duree(self, longueur_pas, pente,index_pas):
         energie_gravitationnelle = self.calculer_energie_gravitationnelle_du_pas(pente, longueur_pas)
-        energie_cinetique= self.calculer_energie_cinetique_du_pas(energie_gravitationnelle,energie_depensee)
-        vitesse=np.sqrt(2*energie_cinetique/self.senior.mass)
-        
-        etat.stock_energie -= energie_depensee #mise à jour du stock d'énergie
+        energie_cinetique = self.calculer_energie_cinetique_du_pas(energie_gravitationnelle)
+        vitesse = (2 * energie_cinetique / self.senior.mass) ** 0.5
+        duree = longueur_pas / vitesse
+        return duree
 
+
+    def faire_un_pas(self, etat, longueur_pas, pente):
+        energie_gravitationne_du_pas = self.calculer_energie_gravitationnelle_du_pas(pente, longueur_pas)
+        energie_cinetique_du_pas = self.calculer_energie_cinetique_du_pas(energie_gravitationne_du_pas)
+
+        vitesse = (2 * energie_cinetique_du_pas / self.senior.mass) ** 0.5
+
+
+        etat.stock_energie -= self.energie_depensee_par_pas
         if etat.stock_energie <= 0:
             raise StopMarche("Énergie épuisée")
 
-        
         etat.index_pas += 1
-        return  vitesse, etat, energie_depensee,  energie_cinetique, energie_gravitationnelle
+        return vitesse, etat, self.energie_depensee_par_pas, energie_cinetique_du_pas, energie_gravitationne_du_pas
 
-
-
-class StrategieVitesseDeMarcheConstante():
-    def __init__(self,strategie_duree,senior, ):
-        self.senior=senior
-        self.strategie_duree=strategie_duree
-
-
-    def calculer_energie_cinetique_du_pas(self, vitesse):
-        return 0.5 * self.senior.mass * vitesse ** 2
+class StrategieDeMarcheVitesseConstante:
+    def __init__(self, senior, vitesse_fixe,energie_depensee_par_pas=None):
+        self.senior = senior
+        self.vitesse_fixe = vitesse_fixe
+        self.energie_depensee_par_pas=energie_depensee_par_pas
 
     def calculer_energie_gravitationnelle_du_pas(self, pente, longueur_pas):
         return self.senior.mass * longueur_pas * 9.81 * np.sin(pente)
 
+    def calculer_energie_cinetique_du_pas(self):
+        return 0.5 * self.senior.mass * (self.vitesse_fixe ** 2)
+
+    def calcul_duree(self, longueur_pas, pente,index_pas):
+        return longueur_pas / self.vitesse_fixe
+    
     def calculer_energie_depensee_du_pas(self, energie_cinetique_du_pas, energie_gravitationelle_du_pas):
         if energie_gravitationelle_du_pas >= 0:
             return 2*energie_cinetique_du_pas + energie_gravitationelle_du_pas
@@ -329,10 +313,10 @@ class StrategieVitesseDeMarcheConstante():
         else :
             return abs(energie_gravitationelle_du_pas) 
 
-        
-    def faire_un_pas(self,etat,longueur_pas,pente,*,energie_depensee_du_pas=None,vitesse=None,duree=None):
+    def faire_un_pas(self,etat,longueur_pas,pente):
 
-        energie_cinetique = self.calculer_energie_cinetique_du_pas(vitesse)
+        vitesse = self.vitesse_fixe
+        energie_cinetique = self.calculer_energie_cinetique_du_pas()
         energie_gravitationnelle = self.calculer_energie_gravitationnelle_du_pas(pente, longueur_pas)
         energie_depensee = self.calculer_energie_depensee_du_pas(energie_cinetique, energie_gravitationnelle)
         #energie_depensee_non_corrigee=self.calculer_energie_depensee_du_pas(pente, energie_cinetique_non_corrigee, energie_gravitationnelle)
@@ -348,12 +332,24 @@ class StrategieVitesseDeMarcheConstante():
         etat.index_pas += 1
         return vitesse, etat, energie_depensee,energie_cinetique,energie_gravitationnelle
 
-
-class StrategieDeMarcheDureePredefinie():
-    def __init__(self, strategie_duree, senior):
+class StrategieDeMarcheDureePredefinie:
+    def __init__(self, senior, duree_par_segment, nb_pas_par_segment,vitesse_fixe=None,energie_depensee_par_pas=None):
+        """
+        duree_par_segment : dict
+            Durée du pas par segment, ex: {0:1.0, 1:1.2, ...}
+        nb_pas_par_segment : dict
+            Nombre de pas par segment, ex: {0:100, 1:150, ...}
+        """
         self.senior = senior
-        self.strategie_duree = strategie_duree
-        
+        self.duree_par_segment = duree_par_segment
+        self.vitesse_fixe=vitesse_fixe
+        self.energie_depensee_par_pas=energie_depensee_par_pas
+
+
+        # créer une liste avec la durée pour chaque pas
+        self.durees_par_pas = []
+        for segment, nb_pas in nb_pas_par_segment.items():
+            self.durees_par_pas.extend([duree_par_segment[segment]] * nb_pas)
 
     def calculer_energie_cinetique_du_pas(self, vitesse):
         return 0.5 * self.senior.mass * vitesse ** 2
@@ -361,68 +357,78 @@ class StrategieDeMarcheDureePredefinie():
     def calculer_energie_gravitationnelle_du_pas(self, pente, longueur_pas):
         return self.senior.mass * longueur_pas * 9.81 * np.sin(pente)
 
-    def calculer_energie_depensee_du_pas(self, energie_cinetique_du_pas, energie_gravitationelle_du_pas):
-        if energie_gravitationelle_du_pas >= 0:
-            return 2*energie_cinetique_du_pas + energie_gravitationelle_du_pas
-        elif abs(energie_gravitationelle_du_pas) < energie_cinetique_du_pas:
-            return 2*energie_cinetique_du_pas - abs(energie_gravitationelle_du_pas)
-        else :
-            return abs(energie_gravitationelle_du_pas)
+    def calculer_energie_depensee_du_pas(self, energie_cinetique_du_pas, energie_gravitationnelle_du_pas):
+        if energie_gravitationnelle_du_pas >= 0:
+            return 2 * energie_cinetique_du_pas + energie_gravitationnelle_du_pas
+        elif abs(energie_gravitationnelle_du_pas) < energie_cinetique_du_pas:
+            return 2 * energie_cinetique_du_pas - abs(energie_gravitationnelle_du_pas)
+        else:
+            return abs(energie_gravitationnelle_du_pas)
+
+    def calcul_duree(self, longueur_pas,pentes,index_pas):
+        """
+        Renvoie la durée du pas correspondant à l'index du pas.
+        """
+        return self.durees_par_pas[index_pas]
+
+    def faire_un_pas(self, etat, longueur_pas, pente):
         
-    def faire_un_pas(self, etat, longueur_pas, pente, duree,vitesse=None, energie_depensee_du_pas=None):
+        duree = self.calcul_duree(longueur_pas,pentes=pente,index_pas=etat.index_pas)
+        
         vitesse = longueur_pas / duree
 
         energie_cinetique = self.calculer_energie_cinetique_du_pas(vitesse)
         energie_gravitationnelle = self.calculer_energie_gravitationnelle_du_pas(pente, longueur_pas)
         energie_depensee = self.calculer_energie_depensee_du_pas(energie_cinetique, energie_gravitationnelle)
 
-        if etat.stock_energie < energie_gravitationnelle:
-            raise StopMarche("Ne peux plus continuer")
+        if etat.stock_energie < energie_depensee:
+            raise StopMarche("Énergie insuffisante pour continuer le pas")
 
         etat.stock_energie -= energie_depensee
-        if etat.stock_energie <= 0:
-            raise StopMarche("Énergie épuisée")
-
-        
         etat.index_pas += 1
 
-        return vitesse, etat, energie_depensee,  energie_cinetique, energie_gravitationnelle
+        return vitesse, etat, energie_depensee, energie_cinetique, energie_gravitationnelle
+
 
 
 class Simulation:
-    def __init__(self, strategie_duree, senior, pentes, strategiedemarche):
-        self.strategie_duree = strategie_duree
-        
+    def __init__(self, senior, pentes, strategie_de_marche):
         self.senior = senior
         self.pentes = pentes
-        self.strategiedemarche = strategiedemarche
+        self.strategie_de_marche = strategie_de_marche
 
-    def policy(self, etat, epoch):
+    def policy(self, etat, epoch, longueur_pas):
         """
-        Renvoie la durée du pas .
+        Renvoie l'action et éventuellement la durée du pas ou la durée de pause.
         """
-        if etat.en_pause is False: 
-
-            duree = self.strategie_duree.calcul_duree(etat, self.senior)
+        if not etat.en_pause:
+            duree = self.strategie_de_marche.calcul_duree(longueur_pas, self.pentes[epoch],index_pas=epoch)
             return "marche", duree
+        else:
+            duree=120 #la pause dure 2min soit 120s
+            return "pause", duree
 
-    def step(self, etat, longueur_pas, epoch, energie_depensee_cible=None, vitesse=None):
+    def step(self, etat, longueur_pas, epoch,energie_depensee_cible=None, vitesse=None):
+        # Initialisation de l’énergie au premier appel
         if etat.stock_energie is None:
             etat.stock_energie = self.senior.stock_energy_initial
 
-        action, duree = self.policy(etat, epoch)
+        action, duree = self.policy(etat, epoch, longueur_pas)
 
         if action == "pause":
-            
-            
-            
-            return 0, etat, 0,  0, 0
+            # Retourne zéro partout si pause 
+            return 0, etat, 0, 0, 0, duree  
 
-        # marche
+        # Marche : on effectue le pas
         vitesse, etat, energie_depensee, energie_cinetique, energie_gravitationnelle = \
-            self.strategiedemarche.faire_un_pas(etat, longueur_pas=longueur_pas,pente= self.pentes[epoch], duree=duree,vitesse=vitesse, energie_depensee_du_pas=energie_depensee_cible)
-        
-        return vitesse, etat, energie_depensee,  energie_cinetique, energie_gravitationnelle
+            self.strategie_de_marche.faire_un_pas(
+                etat,
+                longueur_pas=longueur_pas,
+                pente=self.pentes[epoch]
+            )
+
+        return vitesse, etat, energie_depensee, energie_cinetique, energie_gravitationnelle,duree
+
 
 #----------------------------------------------------Plot------------------------------------------------------------------
 
@@ -430,21 +436,29 @@ class Simulation:
 
 def animer_evolution_donnees(D_max, E_restant, energie_depensee, vitesse, altitude_parcours):
     
-    fig, (ax1, ax2, ax3,ax4) = plt.subplots(4, 1, figsize=(10, 8), sharex=True)
+    fig, (ax1, ax2, ax3, ax4) = plt.subplots(4, 1, figsize=(12, 10), sharex=True)
     fig.suptitle("Évolution synchronisée des données")
 
+    
     # Subplot 1 : Altitude
-    ax1.set_xlim(0, D_max+200)
+    ax1.set_xlim(0, D_max+50)
     ax1.set_ylim(min(altitude_parcours), max(altitude_parcours) + 10)
     ax1.set_ylabel("Parcours réalisé")
-    line1, = ax1.plot([], [], label='Altitude', color='orange')
+    #ax1.set_xlabel("Distance en nombre de pas")
+
+    # Ajouter des ticks gradués sur l'axe x
+    ax1.set_xticks(range(0, D_max + 101, 100))  # ticks tous les 100 pas
+    ax1.set_xticklabels([str(x) for x in range(0, D_max + 101, 100)], fontsize=8)
     
+    ax1.tick_params(axis='x', labelsize=8)
+
+    line1, = ax1.plot([], [], label='Altitude', color='red')
     ax1.legend()
 
     # Subplot 2 : Vitesse 
     ax2.set_xlim(0, D_max+200)
     ax2.set_ylim(0, max(vitesse) + 1)
-    ax2.set_xlabel("Epoch d")
+    #ax2.set_xlabel("Epoch d")
     ax2.set_ylabel("Vitesse  (m/s)")
     line2, = ax2.plot([], [], label='Vitesse ', color='pink')
     ax2.legend()
@@ -454,16 +468,17 @@ def animer_evolution_donnees(D_max, E_restant, energie_depensee, vitesse, altitu
     ax3.set_xlim(0, D_max)
     ax3.set_ylim(0, max(energie_depensee) + 100)
     ax3.set_ylabel("Énergie dépensée (J)")
-    line3, = ax3.plot([], [], label='Énergie dépensée', color='red')
+    line3, = ax3.plot([], [], label='Énergie dépensée', color='blue')
     ax3.legend()
 
     # Subplot 4 : Énergie restante
     
     ax4.set_xticks(range(0, D_max + 200, 100))
     ax4.set_yticks(range(0, int(max(E_restant)) + 10, 10000))
-    ax4.set_ylabel("Énergie restante (J)")
+    ax4.set_ylabel("Énergie restante (J)",labelpad=20, fontsize=2)
+    
     ax4.tick_params(axis='x', labelsize=8)
-    ax4.set_xlabel("Epoch d")
+    ax4.set_xlabel("Pas j")
     line4, = ax4.plot([], [], label='Énergie restante', color='green')
     ax4.legend()
 
@@ -513,11 +528,14 @@ def animer_evolution_donnees(D_max, E_restant, energie_depensee, vitesse, altitu
     )
 
     plt.tight_layout(rect=(0.0, 0.03, 1.0, 0.95))
+    plt.subplots_adjust(bottom=0.12) 
     plt.grid(True)
     plt.show()
 #------------------------------------------------------Plot-------------------------------------------------------------------
 
-def run_simulation_once(parcours, senior, etat, pentes_en_pourcentages,strategie_de_marche, strategie_duree,energie_depensee_cible=None,vitesse=None):
+def run_simulation_once(parcours, senior, etat, pentes_en_pourcentages,
+                        strategie_de_marche):
+
     import pandas as pd
     import matplotlib.pyplot as plt
 
@@ -527,51 +545,68 @@ def run_simulation_once(parcours, senior, etat, pentes_en_pourcentages,strategie
 
     longueur_des_pas_par_segments = parcours.calculer_longueur_des_pas_par_segment(pentes_en_pourcentages)
     nbre_total_de_pas, nbre_de_pas = parcours.calcul_index_max_D(longueur_des_pas_par_segments)
+    print("Pas maximum par segment :", nbre_de_pas)
 
     pentes = parcours.construire_par_pas(pentes_en_rad, nbre_de_pas)
     long_des_pas_par_pas = parcours.construire_par_pas(longueur_des_pas_par_segments, nbre_de_pas)
 
     # --- Création de la simulation ---
     simulation = Simulation(
-        strategie_duree=strategie_duree,
-        
         senior=senior,
         pentes=pentes,
-        strategiedemarche=strategie_de_marche
+        strategie_de_marche=strategie_de_marche
     )
 
     # --- Initialisation des enregistrements ---
     energie_depensee_liste = []
     vitesse_de_marche = []
     energie_restante_au_cours_de_la_marche = []
-   
-    proba = []
     energie_cinetique_ = []
     energie_gravitationnelle_ = []
-    
 
-    vitesse_cible=vitesse
+    vitesse_cible = strategie_de_marche.vitesse_fixe
+    temps_total = 0.0
+    temps_pause = 0.0
 
-    print(longueur_des_pas_par_segments)
     try:
         while etat.index_pas < nbre_total_de_pas:
-            vitesse, etat, energie_depensee,  energie_cinetique, energie_gravitationnelle = simulation.step(
+            vitesse, etat, energie_depensee, energie_cinetique, energie_gravitationnelle,duree_du_pas = simulation.step(
                 etat,
                 long_des_pas_par_pas[etat.index_pas],
                 etat.index_pas,
-            energie_depensee_cible=energie_depensee_cible,vitesse=vitesse_cible
+                energie_depensee_cible=strategie_de_marche.energie_depensee_par_pas,
+                vitesse=vitesse_cible
             )
+
+            print(duree_du_pas)
+            temps_total += duree_du_pas
 
             # Enregistrement
             energie_depensee_liste.append(energie_depensee)
             vitesse_de_marche.append(vitesse)
             energie_restante_au_cours_de_la_marche.append(etat.stock_energie)
-            
             energie_cinetique_.append(energie_cinetique)
             energie_gravitationnelle_.append(energie_gravitationnelle)
 
     except StopMarche as e:
         print(f"Senior a dû s'arrêter : {e}")
+
+    # --- Résultats globaux ---
+    nb_pas_realises = etat.index_pas
+    distance_totale = sum(long_des_pas_par_pas[:nb_pas_realises])
+    energie_restante = etat.stock_energie
+
+    resume = {
+        "nb_pas_realises": nb_pas_realises,
+        "distance_totale_m": distance_totale,
+        "temps_total_s": temps_total,
+        "temps_pause_s": temps_pause,  # pour l’instant toujours 0
+        "energie_restante_J": energie_restante
+    }
+
+    print("\nRésumé de la simulation :")
+    for k, v in resume.items():
+        print(f"  {k} : {v}")
 
     # --- Export vers Excel ---
     df = pd.DataFrame({
@@ -581,10 +616,9 @@ def run_simulation_once(parcours, senior, etat, pentes_en_pourcentages,strategie
         "Energie cinétique": energie_cinetique_,
         "Energie gravitationnelle": energie_gravitationnelle_
     })
-
     df.to_excel("mes_donnees_effort.xlsx", index=False)
 
-    # --- Animation et visualisation ---
+   
     plot_altitude_parcours = parcours.plot_parcours(
         pente_des_pas=pentes,
         longueur_des_pas=long_des_pas_par_pas,
@@ -600,19 +634,15 @@ def run_simulation_once(parcours, senior, etat, pentes_en_pourcentages,strategie
         altitude_parcours=plot_altitude_parcours
     )
 
-    
-    return  
-
-
-
+    return resume
 
 import matplotlib.pyplot as plt
 
 if __name__ == "__main__":
     n_replicates = 1
-    senior = Seniors(80, 68, 200000, 5500)
-    pentes_en_pourcentages = {1:0, 2:-5.24, 3:23.09, 4:15.84, 5:-15.84, 6:0}
-    parcours = Parcours(pentes_en_pourcentages, [500, 200, 100, 100, 100, 500])
+    senior = Seniors(80, 65, 300000, 5500)
+    pentes_en_pourcentages = {1:0, 2:5.24, 3:12.28, 4:-5.24, 5:-12.28, 6:0}
+    parcours = Parcours(pentes_en_pourcentages, [100, 250, 250, 250, 350, 200])
    
 
     
@@ -627,30 +657,24 @@ if __name__ == "__main__":
         longueur_des_pas_par_segments = parcours.calculer_longueur_des_pas_par_segment(pentes_en_pourcentages)
         _, nbre_de_pas = parcours.calcul_index_max_D(longueur_des_pas_par_segments)
 
-        # 2. créer la stratégie de durée ici
-        strategie_duree = StrategieConstante(
-            
-            durees_par_morceau={0:0.8, 1:1, 2:1.2, 3:0.9, 4:0.9, 5:0.8},
-            nombre_pas_par_morceau=nbre_de_pas
-        )
+        
+        #{0:0.8, 1:1, 2:1.2, 3:0.9, 4:0.9, 5:0.8}
 
         # 3. ensuite la stratégie de marche
-        strategie_de_marche = StrategieDeMarcheDureePredefinie(
-            strategie_duree=strategie_duree,
-            senior=senior)
+        #strategie_de_marche = StrategieDeMarcheDureePredefinie(
+            #senior, duree_par_segment={0:0.8, 1:1, 2:1.2, 3:0.9, 4:0.9, 5:0.8}, nb_pas_par_segment=nbre_de_pas)
 
-        #strategie_de_marche=StrategieDeMarcheEnergieDepenseeConstante(
-            #strategie_duree=strategie_duree,
-            #senior=senior
-        #)
+        strategie_de_marche=StrategieDeMarcheEnergieDepenseeConstante(
+            senior=senior,energie_depensee_par_pas=20
+        )
 
-        #strategie_de_marche=StrategieVitesseDeMarcheConstante(
-            #strategie_duree=strategie_duree,
-            #senior=senior)
+        #strategie_de_marche=StrategieDeMarcheVitesseConstante(
+            #senior=senior, vitesse_fixe=0.6)
 
         print(f"--- Réplication {rep+1} ---")
         transitions = run_simulation_once(
             parcours, senior, etat, pentes_en_pourcentages,
             
-            strategie_de_marche=strategie_de_marche, strategie_duree=strategie_duree,energie_depensee_cible=89,vitesse=0.6
-        )
+            strategie_de_marche=strategie_de_marche)
+
+#______________________________________________________
